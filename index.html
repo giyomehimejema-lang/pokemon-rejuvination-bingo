@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>POKEMON REJUVENATION BINGO</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Anton&display=swap" rel="stylesheet">
+
+<style>
+:root {
+  --x-opacity: 0.5;
+  --bg-opacity: 0.5;
+}
+
+/* KEEP ORIGINAL BODY (NO FULLSCREEN GIF) */
+body {
+  background-color: #1a1a1a;
+  font-family: 'Anton', sans-serif;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px;
+}
+
+/* TITLE */
+h1 {
+  text-shadow: 3px 3px 10px black;
+  margin-bottom: 10px;
+}
+
+/* CONTROLS */
+#controls {
+  margin-bottom: 20px;
+  width: 100%;
+  max-width: 600px;
+}
+
+textarea, input {
+  margin: 5px;
+  padding: 5px;
+}
+
+#bulkInput {
+  width: 100%;
+  max-width: 600px;
+  box-sizing: border-box;
+}
+
+.btn {
+  width: 100px;
+  margin-top: 5px;
+}
+
+/* GRID WRAPPER */
+.grid-wrapper {
+  background-color: #D2B48C;
+  padding: 10px;
+  position: relative;
+  display: inline-block;
+  overflow: hidden; /* 🔥 ensures GIF stays inside board */
+}
+
+/* 🔥 GIF BACKGROUND (BOARD ONLY) */
+.grid-background {
+  position: absolute;
+  inset: 0;
+  background-image: url('background.gif'); /* USE GIF HERE */
+  background-size: cover;
+  background-position: center;
+  opacity: var(--bg-opacity);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(var(--grid-size), 1fr);
+  gap: 5px;
+  position: relative;
+  z-index: 1;
+}
+
+.tile {
+  position: relative;
+  border: 4px solid black;
+  width: 120px;
+  height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 5px;
+  font-size: 1.5em;
+  line-height: 1.1;
+  text-shadow: 2px 2px 0 #000;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.tile span, .tile input {
+  font-size: clamp(12px, 7vw, 24px);
+  word-break: break-word;
+  background: none;
+  border: none;
+  color: white;
+  font-family: 'Anton', sans-serif;
+}
+
+.tile input:focus {
+  outline: none;
+  background-color: rgba(255,255,255,0.1);
+}
+
+.tile.checked::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: url('red-x.png');
+  background-size: cover;
+  opacity: var(--x-opacity);
+}
+
+.tile.checked.no-image::after {
+  content: 'X';
+  font-size: 64px;
+  color: red;
+}
+
+.hidden { display: none; }
+
+.landmine {
+  border: 4px solid #ff6b6b;
+}
+
+.landmine-label {
+  font-size: 48px;
+  color: #ff6b6b;
+  margin: 0;
+}
+
+.landmine-subtext {
+  font-size: 18px;
+  color: #ff6b6b;
+  margin: 0;
+}
+
+.landmine-container {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.landmine-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>POKEMON REJUVENATION BINGO</h1>
+
+<div id="controls">
+<textarea id="bulkInput" rows="4" placeholder="Paste challenges..."></textarea><br>
+
+<button onclick="populateGrid()">Populate</button>
+<button onclick="shuffleGrid()">Shuffle</button>
+
+<input type="text" id="search" placeholder="Search..." oninput="filterGrid()">
+
+<br><br>
+
+<label>Grid Size:</label>
+<input type="number" id="gridSizeInput" value="8" min="1" max="20">
+<button onclick="resizeGrid()">Resize</button>
+
+<br><br>
+
+<button class="btn" onclick="exportGrid()">Export</button>
+<input type="file" id="importFileInput" hidden accept="application/json" onchange="importFromFile(event)">
+<button class="btn" onclick="document.getElementById('importFileInput').click()">Import</button>
+
+</div>
+
+<div style="overflow-x:auto; width:100%;">
+<div style="zoom: var(--zoom-scale,1); width:max-content; margin:auto;">
+
+<div class="grid-wrapper">
+<div class="grid-background"></div>
+<div class="grid" id="bingoGrid"></div>
+</div>
+
+</div>
+</div>
+
+<div class="landmine-container">
+<div>
+<p class="landmine-label">LANDMINES</p>
+<p class="landmine-subtext">(touch grass 5 times if any of these happens or situps)</p>
+</div>
+
+<div class="landmine-row" id="landmineRow">
+<div class="tile landmine"><span>Edit</span></div>
+<div class="tile landmine"><span>Edit</span></div>
+<div class="tile landmine"><span>Edit</span></div>
+<div class="tile landmine"><span>Edit</span></div>
+<div class="tile landmine"><span>Edit</span></div>
+<div class="tile landmine"><span>Edit</span></div>
+</div>
+</div>
+
+<script>
+let gridSize = 8;
+let challenges = Array(gridSize * gridSize).fill('');
+
+let redXImage = new Image();
+redXImage.src = 'red-x.png';
+
+redXImage.onload = () => {
+  loadFromStorage();
+  adjustZoom();
+  createGrid();
+};
+
+redXImage.onerror = () => {
+  redXImage = null;
+  createGrid();
+};
+
+function createGrid() {
+  document.documentElement.style.setProperty('--grid-size', gridSize);
+
+  const grid = document.getElementById('bingoGrid');
+  grid.innerHTML = '';
+
+  challenges.forEach((text, i) => {
+    const div = document.createElement('div');
+    div.className = 'tile';
+
+    const span = document.createElement('span');
+    span.textContent = text;
+
+    div.appendChild(span);
+
+    div.onclick = () => {
+      div.classList.toggle('checked');
+      saveToStorage();
+    };
+
+    div.oncontextmenu = (e) => {
+      e.preventDefault();
+      editTile(div, span, i);
+    };
+
+    grid.appendChild(div);
+  });
+}
+
+function editTile(tile, span, index) {
+  const input = document.createElement('input');
+  input.value = span.textContent;
+
+  input.onblur = () => {
+    challenges[index] = input.value.trim();
+    updateTextarea();
+    createGrid();
+  };
+
+  input.onkeydown = e => {
+    if (e.key === 'Enter') input.blur();
+  };
+
+  tile.replaceChild(input, span);
+  input.focus();
+}
+
+function populateGrid() {
+  const entries = document.getElementById('bulkInput').value
+    .split(/[;\n]+/)
+    .map(e => e.trim())
+    .filter(Boolean);
+
+  challenges = Array(gridSize * gridSize).fill('');
+  for (let i = 0; i < challenges.length; i++) {
+    challenges[i] = entries[i] || '';
+  }
+
+  createGrid();
+  saveToStorage();
+}
+
+function shuffleGrid() {
+  for (let i = challenges.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [challenges[i], challenges[j]] = [challenges[j], challenges[i]];
+  }
+  createGrid();
+}
+
+function filterGrid() {
+  const q = document.getElementById('search').value.toLowerCase();
+  document.querySelectorAll('.tile').forEach(t => {
+    if (!t.classList.contains('landmine')) {
+      t.classList.toggle('hidden', !t.textContent.toLowerCase().includes(q));
+    }
+  });
+}
+
+function resizeGrid() {
+  const val = parseInt(document.getElementById('gridSizeInput').value);
+  if (val > 0 && val <= 20) {
+    gridSize = val;
+    challenges = Array(gridSize * gridSize).fill('');
+    createGrid();
+    saveToStorage();
+    adjustZoom();
+  }
+}
+
+function adjustZoom() {
+  const w = window.innerWidth;
+  const needed = gridSize * 125;
+  const scale = w < needed ? w / needed : 1;
+  document.documentElement.style.setProperty('--zoom-scale', scale);
+}
+
+function updateTextarea() {
+  document.getElementById('bulkInput').value = challenges.join(';');
+}
+
+function saveToStorage() {
+  localStorage.setItem('bingoGrid', JSON.stringify({gridSize, challenges}));
+}
+
+function loadFromStorage() {
+  const data = JSON.parse(localStorage.getItem('bingoGrid'));
+  if (!data) return;
+  gridSize = data.gridSize || 8;
+  challenges = data.challenges || [];
+}
+
+function exportGrid() {
+  const blob = new Blob([JSON.stringify({gridSize, challenges}, null, 2)]);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'pokemon-rejuvenation-bingo.json';
+  a.click();
+}
+
+function importFromFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const data = JSON.parse(e.target.result);
+    gridSize = data.gridSize;
+    challenges = data.challenges;
+    createGrid();
+  };
+  reader.readAsText(file);
+}
+
+window.addEventListener('resize', adjustZoom);
+</script>
+
+</body>
+</html>
